@@ -1,6 +1,7 @@
 const express = require('express');
 const requireAdmin = require('../middlewares/requireAdmin');
 const logger = require('../config/logger');
+const ServiceError = require('../services/serviceError');
 const { createPaymentLink, handlePaymentWebhook, paymentResult, checkPayment } = require('../controllers/paymentController');
 const router = express.Router();
 
@@ -16,7 +17,7 @@ router.post('/result/:receipt', paymentResult);
 
 // Prisma errors can contain checkout tokens and buyer details.
 router.use((err, req, res, next) => {
-  if (res.headersSent) return next(err);
+  if (res.headersSent || err instanceof ServiceError) return next(err);
   logger.error({ code: err.code, route: req.route?.path }, 'Payment operation failed');
   return res.status(500).json({ error: 'Ödeme işlemi tamamlanamadı. Lütfen tekrar deneyin.' });
 });

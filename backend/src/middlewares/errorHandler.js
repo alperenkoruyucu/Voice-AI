@@ -1,7 +1,21 @@
 const logger = require('../config/logger');
 const { ZodError } = require('zod');
+const ServiceError = require('../services/serviceError');
+
+const serviceStatus = {
+    INVALID_INPUT: 400,
+    NOT_FOUND: 404,
+    CONFLICT: 409,
+    CHECKOUT_INPUT: 422,
+    PROVIDER_UNAVAILABLE: 502
+};
 
 function errorHandler(err, req, res, next) {
+    if (res.headersSent) return next(err);
+    if (err instanceof ServiceError && serviceStatus[err.code]) {
+        return res.status(serviceStatus[err.code]).json({ error: err.message, ...err.details });
+    }
+
     if (err instanceof ZodError) {
         const formattedErrors = err.issues.map(e => ({
             field: e.path.join('.'),
@@ -22,7 +36,7 @@ function errorHandler(err, req, res, next) {
     }
 
     logger.error(err, '❌ Unhandled Exception:');
-    return res.status(500).json({ error: 'Internal server error', ...(process.env.NODE_ENV === 'development' && { stack: err.stack }) });
+    return res.status(500).json({ error: 'Internal server error' });
 }
 
 module.exports = errorHandler;

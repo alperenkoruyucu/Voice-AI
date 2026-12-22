@@ -8,6 +8,7 @@
     "dev": "nodemon src/app.js",
     "seed": "node prisma/seed.js",
     "test": "node --test test/*.test.js",
+    "test:integration": "node --env-file=.env --test test/*.integration.js",
     "test:payments": "node --env-file=.env --test test/payments.integration.js"
   },
   "repository": {
