@@ -1,181 +1,116 @@
+const { z } = require('zod');
 const prisma = require('../config/prisma');
-const Iyzipay = require('iyzipay');
+const logger = require('../config/logger');
+const iyzico = require('../services/iyzico');
+const { settle } = require('../services/paymentSettlement');
 
-// iyzico Ayarlarını Yükle
-const iyzipay = new Iyzipay({
-  apiKey: process.env.IYZICO_API_KEY,
-  secretKey: process.env.IYZICO_SECRET_KEY,
-  uri: process.env.IYZICO_URI
-});
+const orderId = z.union([z.number(), z.string().regex(/^\d+$/)])
+  .pipe(z.coerce.number().int().positive().max(2147483647));
 
-const createPaymentLink = async (req, res) => {
+async function createPaymentLink(req, res) {
+  const id = orderId.safeParse(req.body?.orderId);
+  if (!id.success) return res.status(400).json({ error: 'Geçersiz sipariş numarası.' });
+  const order = await prisma.order.findUnique({
+    where: { id: id.data },
+    include: {
+      items: { include: { menuItem: true } },
+      customer: true,
+      address: true,
+      payments: { where: { provider: 'IYZICO' }, orderBy: { id: 'desc' }, take: 1 }
+    }
+  });
+  if (!order) return res.status(404).json({ error: 'Sipariş bulunamadı.' });
+  if (order.status !== 'RECEIVED' || ['PAID', 'REFUNDED'].includes(order.paymentStatus)) {
+    return res.status(409).json({ error: 'Bu sipariş için ödeme alınamaz.' });
+  }
+  const latest = order.payments[0];
+  if (latest?.status === 'PENDING' && latest.transactionId) {
+    if (order.paymentUrl && order.paymentExpiresAt > new Date()) {
+      return res.json({
+        paymentUrl: order.paymentUrl, token: latest.transactionId, expiresAt: order.paymentExpiresAt
+      });
+    }
+    // A browser may have closed after payment but before the callback.
+    const previous = await settle(prisma, latest);
+    if (previous !== 'NO_PAYMENT') {
+      return res.status(409).json({ error: 'Önceki işlemin ödeme durumunu kontrol edin.' });
+    }
+  }
+
+  const payload = iyzico.buildCheckout(order, req.ip, req.body.identityNumber);
+  if (payload.error) return res.status(422).json(payload);
+  let link;
   try {
-    const { orderId } = req.body;
+    link = await iyzico.initialize(payload);
+  } catch {
+    logger.warn({ orderId: order.id }, 'iyzico checkout initialization failed');
+    return res.status(502).json({ error: 'Ödeme sayfası oluşturulamadı. Lütfen tekrar deneyin.' });
+  }
 
-    const order = await prisma.order.findUnique({
-      where: { id: parseInt(orderId, 10) },
-      include: { 
-        items: { include: { menuItem: true } },
-        customer: true, // iyzico müşteri bilgisini zorunlu ister
-        address: true   // iyzico adres bilgisini zorunlu ister
-      }
-    });
-
-    if (!order) return res.status(404).json({ error: "Sipariş bulunamadı." });
-
-    // iyzico Sepet Ürünlerini Hazırlama
-    const basketItems = order.items.map(item => ({
-        id: item.menuItemId.toString(),
-        name: item.menuItem.name,
-        category1: 'Yemek',
-        itemType: Iyzipay.BASKET_ITEM_TYPE.PHYSICAL,
-        price: item.subtotal.toString() 
-      }));
-
-    // iyzico İstek Paketi (Payload)
-    const request = {
-      locale: Iyzipay.LOCALE.TR,
-      conversationId: `ORDER-${order.id}`,
-      price: order.totalAmount.toString(),
-      paidPrice: order.totalAmount.toString(),
-      currency: Iyzipay.CURRENCY.TRY,
-      basketId: order.id.toString(),
-      paymentGroup: Iyzipay.PAYMENT_GROUP.PRODUCT,
-      callbackUrl: 'http://localhost:3000/api/payments/webhook', // Ödeme bitince gidilecek yer
-      enabledInstallments: [1], // Tek çekim
-      buyer: {
-        id: order.customer.id.toString(),
-        name: order.customer.name?.split(' ')[0] || 'Misafir',
-        surname: order.customer.name?.split(' ')[1] || 'Müşteri',
-        gsmNumber: order.customer.phoneNumber,
-        email: order.customer.email || 'test@test.com', // Opsiyonel ama önerilir
-        identityNumber: '11111111111', // Test için dummy TC
-        registrationAddress: order.address.street,
-        ip: req.ip || '85.34.78.112',
-        city: order.address.city,
-        country: 'Turkey',
+  // Publish only if no concurrent callback, cancellation or link creation won the race.
+  try {
+    await prisma.order.update({
+      where: {
+        id: order.id, status: 'RECEIVED', paymentStatus: order.paymentStatus,
+        paymentUrl: order.paymentUrl, totalAmount: order.totalAmount
       },
-      shippingAddress: {
-        contactName: order.customer.name || 'Misafir Müşteri',
-        city: order.address.city,
-        country: 'Turkey',
-        address: order.address.street,
-      },
-      billingAddress: {
-        contactName: order.customer.name || 'Misafir Müşteri',
-        city: order.address.city,
-        country: 'Turkey',
-        address: order.address.street,
-      },
-      basketItems: basketItems
-    };
-
-    // iyzico'ya İsteği Gönder (Callback yapısı kullanır)
-    iyzipay.checkoutFormInitialize.create(request, async function (err, result) {
-      if (err || result.status === 'failure') {
-        console.error("iyzico Hatası:", result?.errorMessage || err);
-        return res.status(500).json({ error: "Ödeme sayfası oluşturulamadı.", details: result?.errorMessage });
-      }
-
-      // Başarılıysa veritabanını güncelle
-      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-      
-      await prisma.order.update({
-        where: { id: order.id },
-        data: {
-          paymentUrl: result.paymentPageUrl,
-          paymentExpiresAt: expiresAt,
-          payments: {
-            create: {
-              provider: 'IYZICO',
-              transactionId: result.token, // iyzico'nun verdiği takip token'ı
-              status: 'PENDING'
-            }
-          }
+      data: {
+        paymentUrl: link.paymentUrl,
+        paymentExpiresAt: link.expiresAt,
+        paymentStatus: 'PENDING',
+        payments: {
+          create: { provider: 'IYZICO', transactionId: link.token, expiresAt: link.expiresAt }
         }
-      });
-
-      return res.status(200).json({ 
-        paymentUrl: result.paymentPageUrl, 
-        token: result.token 
-      });
-    });
-
-  } catch (error) {
-    console.error("Ödeme linki hatası:", error);
-    return res.status(500).json({ error: "Sunucu hatası." });
-  }
-};
-
-const handlePaymentWebhook = async (req, res) => {
-  try {
-    const token = req.body?.token;
-
-    if (!token) {
-      return res.status(400).json({ error: "Token eksik." });
-    }
-
-    
-    const transaction = await prisma.paymentTransaction.findFirst({
-      where: { transactionId: token },
-      include: { order: true }
-    });
-
-    if (!transaction) {
-      return res.status(404).json({ error: "İşlem kaydı bulunamadı." });
-    }
-
-    
-    if (transaction.status !== 'PENDING') {
-      const isSuccess = transaction.status === 'SUCCESS';
-      return res.redirect(`http://localhost:5173/payment/result?status=${isSuccess ? 'success' : 'failed'}`);
-    }
-
-    iyzipay.checkoutForm.retrieve({
-      locale: 'tr',
-      token: token
-    }, async (err, result) => {
-      
-    
-      if (err || result.status === 'failure' || result.paymentStatus !== 'SUCCESS') {
-        
-        await prisma.order.update({
-          where: { id: transaction.orderId },
-          data: { paymentStatus: 'FAILED' }
-        });
-        await prisma.paymentTransaction.update({
-          where: { id: transaction.id },
-          data: { status: 'FAILED' }
-        });
-
-        return res.redirect('http://localhost:5173/payment/result?status=failed');
-      }
-
-
-      if (result.paymentStatus === 'SUCCESS') {
-        
-        await prisma.order.update({
-          where: { id: transaction.orderId },
-          data: { 
-            paymentStatus: 'PAID',
-            status: 'PREPARING' 
-          }
-        });
-
-        await prisma.paymentTransaction.update({
-          where: { id: transaction.id },
-          data: { status: 'SUCCESS' }
-        });
-
-        return res.redirect('http://localhost:5173/payment/result?status=success');
       }
     });
-
   } catch (error) {
-    console.error("Webhook işleme hatası:", error);
-    return res.status(500).json({ error: "Sunucu hatası" });
+    if (error.code !== 'P2025') throw error;
+    return res.status(409).json({ error: 'Sipariş değişti. Detayları yenileyin.' });
   }
-};
+  return res.json(link);
+}
 
+async function handlePaymentWebhook(req, res) {
+  const token = req.body?.token;
+  if (!iyzico.validToken(token)) return res.status(400).json({ error: 'Geçersiz ödeme tokenı.' });
+  const payment = await prisma.paymentTransaction.findUnique({
+    where: { provider_transactionId: { provider: 'IYZICO', transactionId: token } }
+  });
+  if (!payment) return res.status(404).json({ error: 'İşlem kaydı bulunamadı.' });
+  await settle(prisma, payment);
+  const redirect = new URL(iyzico.resultUrl);
+  redirect.searchParams.set('receipt', payment.receiptId);
+  return res.redirect(303, redirect.href);
+}
 
-module.exports = { createPaymentLink, handlePaymentWebhook };
+async function paymentResult(req, res) {
+  const id = z.uuid().safeParse(req.params.receipt);
+  if (!id.success) return res.sendStatus(400);
+  const where = { receiptId: id.data, provider: 'IYZICO', transactionId: { not: null } };
+  if (req.method === 'POST') {
+    const payment = await prisma.paymentTransaction.findUnique({ where });
+    if (!payment) return res.sendStatus(404);
+    await settle(prisma, payment);
+  }
+  const payment = await prisma.paymentTransaction.findUnique({
+    where, select: { status: true, order: { select: { status: true, paymentStatus: true } } }
+  });
+  if (!payment) return res.sendStatus(404);
+  const review = payment.status === 'SUCCESS' &&
+    (payment.order.status === 'CANCELLED' || payment.order.paymentStatus === 'REFUNDED');
+  return res.json({ status: review ? 'REVIEW' : payment.status });
+}
+
+async function checkPayment(req, res) {
+  const id = orderId.safeParse(req.body?.orderId);
+  if (!id.success) return res.sendStatus(400);
+  const payment = await prisma.paymentTransaction.findFirst({
+    where: { orderId: id.data, provider: 'IYZICO', transactionId: { not: null } },
+    orderBy: { id: 'desc' }
+  });
+  if (!payment) return res.status(404).json({ error: 'İşlem kaydı bulunamadı.' });
+  await settle(prisma, payment);
+  return res.sendStatus(204);
+}
+
+module.exports = { createPaymentLink, handlePaymentWebhook, paymentResult, checkPayment };

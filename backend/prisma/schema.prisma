@@ -117,8 +117,6 @@ model Order {
   status           OrderStatus   @default(RECEIVED)
   paymentStatus    PaymentStatus @default(PENDING) @map("payment_status")
   totalAmount      Float         @default(0) @map("total_amount")
-  
-  // IYZICO ENTEGRASYONU İÇİN EKLENEN ALANLAR
   paymentUrl       String?       @map("payment_url")
   paymentExpiresAt DateTime?     @map("payment_expires_at")
   
@@ -151,12 +149,14 @@ model PaymentTransaction {
   id            Int               @id @default(autoincrement())
   orderId       Int               @map("order_id")
   provider      String
-  // IYZICO'DAN DÖNEN TOKEN'I TUTMAK İÇİN EKLENEN ALAN
-  transactionId String?           @map("transaction_id") 
+  transactionId String?           @map("transaction_id")
+  receiptId     String            @unique @default(dbgenerated("gen_random_uuid()")) @map("receipt_id") @db.Uuid
+  expiresAt     DateTime?         @map("expires_at")
   status        TransactionStatus @default(PENDING)
   createdAt     DateTime          @default(now()) @map("created_at")
 
   order         Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
+  @@unique([provider, transactionId])
   @@map("payment_transactions")
 }

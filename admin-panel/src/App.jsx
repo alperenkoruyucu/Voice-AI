@@ -7,12 +7,14 @@ import MenuManager from './pages/MenuManager';
 import Orders from './pages/Orders';
 import Customers from './pages/Customers';
 import Calls from './pages/Calls';
+import PaymentResult from './pages/PaymentResult';
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/payment/result" element={<PaymentResult />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/" element={<Home />} />
