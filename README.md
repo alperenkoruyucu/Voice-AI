@@ -29,6 +29,8 @@ cp .env.example .env
 ```
 Edit `.env` and fill in the required values:
 ```env
+PORT=3001
+
 # Database
 DATABASE_URL="postgresql://user:password@localhost:5432/voice_ai_dev?schema=public"
 NODE_ENV="development"
@@ -37,7 +39,7 @@ NODE_ENV="development"
 IYZICO_API_KEY="your_sandbox_api_key_here"
 IYZICO_SECRET_KEY="your_sandbox_secret_key_here"
 IYZICO_URI="https://sandbox-api.iyzipay.com"
-IYZICO_CALLBACK_URL="http://localhost:3000/api/payments/webhook"
+IYZICO_CALLBACK_URL="http://localhost:3001/api/payments/webhook"
 PAYMENT_RESULT_URL="http://localhost:5173/payment/result"
 IYZICO_SANDBOX_IDENTITY_NUMBER="11111111111"
 IYZICO_SANDBOX_EMAIL="sandbox@example.com"
@@ -51,7 +53,7 @@ npx prisma generate
 npm run seed
 npm run dev
 ```
-*The backend API will run on `http://localhost:3000`*
+*The backend API will run on `http://localhost:3001`*
 
 ### 2. Frontend Setup (Admin Panel)
 Open a **new** terminal window and navigate to the frontend directory:
@@ -63,8 +65,10 @@ Configure frontend environment variables:
 ```bash
 cp .env.example .env
 # Ensure your .env contains:
-# VITE_API_BASE_URL="http://localhost:3000/api"
+# VITE_API_BASE_URL="http://localhost:3001/api"
 ```
+For existing installations, update `PORT` and `IYZICO_CALLBACK_URL` in `backend/.env` and `VITE_API_BASE_URL` in `admin-panel/.env` together, then restart both services.
+
 Start the Vite development server:
 ```bash
 npm run dev

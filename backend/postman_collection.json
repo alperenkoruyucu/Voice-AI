@@ -17,7 +17,7 @@
       "request": {
         "auth": { "type": "noauth" },
         "method": "POST",
-        "url": "http://localhost:3000/api/auth/login",
+        "url": "http://localhost:3001/api/auth/login",
         "body": {
           "mode": "urlencoded",
           "urlencoded": [
@@ -55,12 +55,12 @@
           }
         },
         "url": {
-          "raw": "http://localhost:3000/api/customers",
+          "raw": "http://localhost:3001/api/customers",
           "protocol": "http",
           "host": [
             "localhost"
           ],
-          "port": "3000",
+          "port": "3001",
           "path": [
             "api",
             "customers"
@@ -75,12 +75,12 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "http://localhost:3000/api/customers?phone=%2B905559998877",
+          "raw": "http://localhost:3001/api/customers?phone=%2B905559998877",
           "protocol": "http",
           "host": [
             "localhost"
           ],
-          "port": "3000",
+          "port": "3001",
           "path": [
             "api",
             "customers"
@@ -110,12 +110,12 @@
           }
         },
         "url": {
-          "raw": "http://localhost:3000/api/orders",
+          "raw": "http://localhost:3001/api/orders",
           "protocol": "http",
           "host": [
             "localhost"
           ],
-          "port": "3000",
+          "port": "3001",
           "path": [
             "api",
             "orders"
@@ -130,12 +130,12 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "http://localhost:3000/api/menu",
+          "raw": "http://localhost:3001/api/menu",
           "protocol": "http",
           "host": [
             "localhost"
           ],
-          "port": "3000",
+          "port": "3001",
           "path": [
             "api",
             "menu"
@@ -159,12 +159,12 @@
           }
         },
         "url": {
-          "raw": "http://localhost:3000/api/customers",
+          "raw": "http://localhost:3001/api/customers",
           "protocol": "http",
           "host": [
             "localhost"
           ],
-          "port": "3000",
+          "port": "3001",
           "path": [
             "api",
             "customers"
