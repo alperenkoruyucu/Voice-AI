@@ -3,6 +3,7 @@ import api from '../utils/axios';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
+import OrderPayment from '../components/OrderPayment';
 
 const STATUS_CONFIG = {
   RECEIVED: { label: 'Yeni Alındı', color: 'bg-blue-100 text-blue-800 border-blue-200' },
@@ -32,14 +33,16 @@ export default function Orders() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Read: Fetch Paginated & Filtered Orders
-  const fetchOrders = async () => {
-    try {
-      setLoading(true);
-      const params = new URLSearchParams({ page, limit });
-      if (statusFilter) params.append('status', statusFilter);
-      if (dateFilter) params.append('date', dateFilter);
+  const [revision, setRevision] = useState(0);
+  const fetchOrders = () => setRevision(n => n + 1);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const params = new URLSearchParams({ page, limit });
+    if (statusFilter) params.append('status', statusFilter);
+    if (dateFilter) params.append('date', dateFilter);
 
-      const res = await api.get(`/orders?${params.toString()}`);
+    api.get(`/orders?${params.toString()}`, { signal }).then(res => {
       if (res.data && Array.isArray(res.data.data)) {
         setOrders(res.data.data);
         setMeta(res.data.meta || { totalItems: 0, currentPage: 1, totalPages: 1 });
@@ -49,17 +52,15 @@ export default function Orders() {
         setOrders([]);
       }
       setError(null);
-    } catch (err) {
+    }).catch(err => {
+      if (signal.aborted) return;
       console.error("Siparişler çekilemedi:", err);
       setError("Sipariş listesi yüklenirken bir hata oluştu. Bağlantınızı kontrol edin.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchOrders();
-  }, [page, statusFilter, dateFilter]);
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [page, limit, statusFilter, dateFilter, revision]);
 
   // Read: Fetch Single Order Detail
   const handleOpenDetail = async (id) => {
@@ -282,10 +283,11 @@ export default function Orders() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row justify-between items-center bg-blue-50/50 p-4 rounded-xl border border-blue-100 gap-2">
-                    <div className="text-xs text-blue-800 font-medium">
-                      💳 Ödeme Yöntemi: <span className="font-bold">Kapıda Ödeme / Nakit-Kart</span>
-                    </div>
+                  <div className="space-y-3 bg-blue-50/50 p-4 rounded-xl border border-blue-100">
+                    <OrderPayment key={orderDetail.id} order={orderDetail} onChange={payment => {
+                      setOrderDetail(prev => prev?.id === payment.id ? { ...prev, ...payment } : prev);
+                      fetchOrders();
+                    }} />
                     <div className="text-lg font-bold text-gray-800">
                       Genel Toplam: <span className="text-2xl font-extrabold text-blue-600 ml-1">₺{Number(orderDetail.totalAmount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
                     </div>

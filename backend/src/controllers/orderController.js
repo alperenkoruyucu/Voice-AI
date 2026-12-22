@@ -110,6 +110,7 @@ async function getOrders(req, res) {
     const [orders, totalCount] = await prisma.$transaction([
       prisma.order.findMany({
         where: whereClause,
+        omit: { paymentUrl: true },
         skip: skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
@@ -145,6 +146,7 @@ async function getOrderById(req, res) {
 
     const order = await prisma.order.findUnique({
       where: { id: orderId },
+      omit: { paymentUrl: true },
       include: {
         customer: true,
         address: true,
@@ -198,13 +200,17 @@ async function updateOrderStatus(req, res) {
     }
 
     const updatedOrder = await prisma.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: currentStatus },
+      omit: { paymentUrl: true },
       data: { status: targetStatus }
     });
 
     logger.info(`Order #${orderId} transitioned: ${currentStatus} -> ${targetStatus}`);
     return res.status(200).json(updatedOrder);
   } catch (error) {
+    if (error.code === 'P2025') {
+      return res.status(409).json({ error: 'Sipariş durumu değişti. Lütfen yenileyin.' });
+    }
     logger.error(error, 'Error updating order status:');
     return res.status(500).json({ error: 'Internal server error.' });
   }

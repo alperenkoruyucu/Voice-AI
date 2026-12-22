@@ -1,10 +1,9 @@
 import axios from 'axios';
 
-// Fall back to localhost if the env variable is not set
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '') || '/api';
 
 const api = axios.create({
-  baseURL: BASE_URL,
+  baseURL: API_BASE_URL,
 });
 
 // Attach the auth token to every outgoing request

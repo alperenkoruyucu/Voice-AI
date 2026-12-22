@@ -102,6 +102,7 @@ async function getCustomerById(req, res) {
         },
         orders: {
           orderBy: { createdAt: 'desc' },
+          omit: { paymentUrl: true },
           include: { 
             items: {
               include: { menuItem: { select: { name: true } } } // İŞTE BU SATIR EKLENDİ!
