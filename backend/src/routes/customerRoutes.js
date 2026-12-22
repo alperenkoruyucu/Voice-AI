@@ -2,7 +2,7 @@ const express = require('express');
 const customerController = require('../controllers/customerControllers');
 const addressRoutes = require('./addressRoutes');
 const validate = require('../middlewares/validate');
-const { createCustomerSchema } = require('../validators/customerValidator');
+const { createCustomerSchema, updateCustomerSchema } = require('../validators/customerValidator');
 const router = express.Router();
 
 // 1. GET /api/customers?phone=...
@@ -15,7 +15,7 @@ router.post('/', validate(createCustomerSchema), customerController.createCustom
 router.get('/:id', customerController.getCustomerById);
 
 // 4. PUT /api/customers/:id
-router.put('/:id', customerController.updateCustomer);
+router.put('/:id', validate(updateCustomerSchema), customerController.updateCustomer);
 
 // 5. Nested Address Routes for /api/customers/:id/addresses
 router.use('/:id/addresses', addressRoutes);

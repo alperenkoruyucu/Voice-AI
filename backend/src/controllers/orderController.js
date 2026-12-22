@@ -1,8 +1,9 @@
 const orders = require('../services/orderService');
 
 async function createOrder(req, res) {
-  const order = await orders.createOrder(req.body ?? {});
-  return res.status(201).json(order);
+  const { order, replayed } = await orders.submitOrder(req.body, req.get('Idempotency-Key'));
+  if (replayed) res.set('Idempotency-Replayed', 'true');
+  return res.status(replayed ? 200 : 201).json(order);
 }
 
 async function getOrders(req, res) {

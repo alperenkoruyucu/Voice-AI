@@ -28,6 +28,49 @@ test('Restaurant API contracts', async t => {
     items: [{ menuItemId: item.id, quantity: 2, unitPrice: 1 }], totalAmount: 2
   };
 
+  await t.test('malformed and oversized requests return client errors without writing an order', async () => {
+    for (const [body, status] of [['{"items":', 400], [JSON.stringify({ text: 'x'.repeat(110000) }), 413]]) {
+      const res = await fetch(`${api}/orders`, {
+        method: 'POST', headers: { authorization, 'Content-Type': 'application/json' }, body
+      });
+      assert.equal(res.status, status);
+      assert.ok((await res.json()).error);
+    }
+    assert.equal(await prisma.order.count(), 0);
+  });
+
+  await t.test('IDs, pagination, dates and filters must be valid and unambiguous', async () => {
+    for (const path of [
+      `${customerPath}abc`, `${itemPath}.5`, '/orders/2147483648', '/orders/0',
+      '/orders?page=-1', '/orders?page=1x', '/orders?page=2147483647&limit=100',
+      '/orders?limit=101', '/orders?status=unknown', '/orders?date=2026-02-29',
+      '/orders?page=1&page=2', '/customers?phone=abc', '/customers?search=a&search=b'
+    ]) await request('GET', path, 400);
+    await request('GET', '/orders?date=2024-02-29', 200);
+  });
+
+  await t.test('invalid customer, address and menu changes leave persisted data intact', async () => {
+    for (const body of [{ name: '  ' }, { email: 'not-email' }, { id: 5 }]) {
+      await request('PUT', customerPath, 400, body);
+    }
+    const path = `${customerPath}/addresses`;
+    await request('POST', path, 400, { street: '      ' });
+    await request('PUT', `${path}/${addressId}`, 400, { isDefault: 'false' });
+    await request('PUT', `${path}/${addressId}`, 400, {});
+    for (const price of ['15abc', 0, -2, 1.001, true, 'Infinity']) {
+      await request('POST', '/menu/items', 400, { ...menuItem, price });
+    }
+    for (const body of [{ price: '1.001' }, { isAvailable: 'false' }, { name: ' ' }, { id: 55 }]) {
+      await request('PUT', itemPath, 400, body);
+    }
+    await request('PUT', itemPath, 404, { categoryId: category.id + 100 });
+    assert.equal(await prisma.menuItem.count(), 1);
+    assert.equal((await request('GET', itemPath, 200)).price, 120);
+    assert.equal(await prisma.address.count(), 1);
+    const edited = await request('PUT', itemPath, 200, { ...item, price: '120.00', description: '' });
+    assert.equal(edited.price, 120);
+  });
+
   await t.test('customer lookup, search, updates and default address protection', async () => {
     const found = await request('GET', '/customers?phone=%2B905550000001', 200);
     assert.equal(found.id, customer.id);
@@ -44,7 +87,9 @@ test('Restaurant API contracts', async t => {
 
   await t.test('unavailable items and invalid quantities cannot create orders', async () => {
     const invalid = await request('POST', '/orders', 400, { ...basket, items: [{ menuItemId: item.id, quantity: 0 }] });
-    assert.deepEqual(invalid, { error: 'Item quantities must be positive integers.' });
+    assert.equal(invalid.error, 'Input Validation failed');
+    assert.equal(invalid.details[0].field, 'items.0.quantity');
+    assert.ok(invalid.details[0].message);
     await request('POST', '/orders', 404, { ...basket, customerId: customer.id + 100 });
     await request('PUT', itemPath, 200, { isAvailable: false });
     await request('POST', '/orders', 400, basket);
@@ -74,6 +119,8 @@ test('Restaurant API contracts', async t => {
 
   await t.test('only valid transitions advance orders; referenced menu items are retained', async () => {
     const transition = (status, code) => request('PATCH', `${path}/status`, code, { status });
+    await transition('unknown', 400);
+    await request('PATCH', `${path}/status`, 400, { status: 'PREPARING', paymentStatus: 'PAID' });
     await transition('COMPLETED', 400);
     const active = await request('DELETE', itemPath, 200);
     assert.equal(active.item.isAvailable, false);

@@ -5,6 +5,17 @@ const prisma = { address: {}, menuItem: {}, order: {} };
 require.cache[require.resolve('../src/config/prisma')] = { exports: prisma };
 const orders = require('../src/services/orderService');
 
+test('direct quotes and confirmations reject malformed inputs before accessing the database', async () => {
+  const line = { menuItemId: 1, quantity: 1 };
+  for (const items of [
+    [], Array(101).fill(line), [null], [{ ...line, menuItemId: '1pizza' }],
+    ...[0, -1, 1.2, '1.5', '1x', 1000, true, [1]].map(quantity => [{ ...line, quantity }])
+  ]) {
+    await assert.rejects(orders.quoteOrder(items), { name: 'ZodError' });
+    await assert.rejects(orders.createOrder({ customerId: 1, addressId: 1, items }), { name: 'ZodError' });
+  }
+});
+
 test('a quote is read-only, preserves duplicate lines and uses database prices', async () => {
   prisma.menuItem.findMany = async ({ where }) => {
     assert.deepEqual(where, { id: { in: [2, 1] }, isAvailable: true });

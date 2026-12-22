@@ -127,8 +127,17 @@ model Order {
   call             Call?         @relation(fields: [callId], references: [id])
   items            OrderItem[]
   payments         PaymentTransaction[]
+  confirmation     OrderConfirmation?
 
   @@map("orders")
+}
+
+model OrderConfirmation {
+  key     String @id @db.VarChar(128)
+  orderId Int    @unique @map("order_id")
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_confirmations")
 }
 
 model OrderItem {

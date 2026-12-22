@@ -1,10 +1,10 @@
 const customers = require('../services/customerService');
+const { customerQuerySchema } = require('../validators/customerValidator');
 
 async function getCustomerByPhone(req, res) {
-  const { phone, search } = req.query;
+  const { phone, search } = customerQuerySchema.parse(req.query);
   if (search || !phone) return res.json(await customers.listCustomers(search));
-  // An unescaped leading '+' is decoded as a space in query parameters.
-  return res.json(await customers.getCustomerByPhone(phone.replace(/^ /, '+')));
+  return res.json(await customers.getCustomerByPhone(phone));
 }
 
 async function createCustomer(req, res) {

@@ -2,6 +2,7 @@ const prisma = require('../config/prisma');
 const logger = require('../config/logger');
 const parseId = require('./parseId');
 const ServiceError = require('./serviceError');
+const { createMenuItemSchema, updateMenuItemSchema } = require('../validators/menuValidator');
 
 function getFullMenu() {
   return prisma.menuCategory.findMany({
@@ -24,30 +25,21 @@ async function getMenuItemById(itemId) {
   return item;
 }
 
-async function createMenuItem({ categoryId, name, price, isAvailable = true }) {
-  if (!categoryId || !name || price === undefined) {
-    throw new ServiceError('INVALID_INPUT', 'Missing required fields: categoryId, name, price.');
-  }
-  const id = parseId(categoryId, 'Invalid category ID format.');
-  const category = await prisma.menuCategory.findUnique({ where: { id } });
+async function createMenuItem(input) {
+  const data = createMenuItemSchema.parse(input);
+  const category = await prisma.menuCategory.findUnique({ where: { id: data.categoryId } });
   if (!category) throw new ServiceError('NOT_FOUND', 'Target category does not exist.');
-  return prisma.menuItem.create({
-    data: { categoryId: id, name, price: parseFloat(price), isAvailable }
-  });
+  return prisma.menuItem.create({ data });
 }
 
-async function updateMenuItem(itemId, { categoryId, name, price, isAvailable }) {
+async function updateMenuItem(itemId, input) {
   const id = parseId(itemId, 'Invalid item ID format.');
+  const data = updateMenuItemSchema.parse(input);
   try {
-    return await prisma.menuItem.update({
-      where: { id },
-      data: {
-        categoryId: categoryId === undefined ? undefined : parseId(categoryId, 'Invalid category ID format.'),
-        name, price: price === undefined ? undefined : parseFloat(price), isAvailable
-      }
-    });
+    return await prisma.menuItem.update({ where: { id }, data });
   } catch (err) {
     if (err.code === 'P2025') throw new ServiceError('NOT_FOUND', 'Menu item not found to update.');
+    if (err.code === 'P2003') throw new ServiceError('NOT_FOUND', 'Target category does not exist.');
     throw err;
   }
 }

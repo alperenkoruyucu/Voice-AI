@@ -1,9 +1,10 @@
 const ServiceError = require('./serviceError');
+const { positiveInt } = require('../validators/common');
 
 function parseId(value, message) {
-  const id = Number.parseInt(value, 10);
-  if (Number.isNaN(id)) throw new ServiceError('INVALID_INPUT', message);
-  return id;
+  const result = positiveInt.safeParse(value);
+  if (!result.success) throw new ServiceError('INVALID_INPUT', message);
+  return result.data;
 }
 
 module.exports = parseId;

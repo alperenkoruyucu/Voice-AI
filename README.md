@@ -83,6 +83,9 @@ The token lasts 24 hours. A missing, invalid or expired token returns `401`; a v
 
 `GET /api/health`, login, the checkout callback and receipt-based payment results remain public. Never send an admin token to iyzico or include it in a customer payment link.
 
+## Retrying order creation
+Send an `Idempotency-Key` header with `POST /api/orders`. Generate it once per confirmation and reuse it on retries. The first success returns `201`, a matching retry returns `200` with the same order ID, and a different order using the same key returns `409`. Without a key, each successful request creates a new order. See [order confirmation retries](backend/README.md#order-confirmation-retries) for Postman and service usage.
+
 ## 💳 Payment Integration (İyzico)
 
 The system uses **İyzico Checkout Form** to generate hosted payment pages for orders.
@@ -122,13 +125,13 @@ Production checkout requires the buyer's real full name, email, city and 11-digi
 ### Automated checks
 From `admin-panel`, run `npm test` to check session handling and payment refresh behavior.
 
-From `backend`, run `npm test` for authentication, authorization and payment validation tests and `npm run test:payments` for HTTP and PostgreSQL tests. The latter requires a local `DATABASE_URL` with schema creation privileges, runs all migrations in an isolated temporary schema, and mocks the iyzipay SDK. Neither suite charges a card.
+From `backend`, run `npm test` for unit tests and `npm run test:integration` for HTTP and PostgreSQL tests, including concurrent order confirmations. The latter requires a local `DATABASE_URL` with schema creation privileges, runs all migrations in isolated temporary schemas, and mocks the iyzipay SDK. Neither suite charges a card.
 
 ## 🧪 Instant API Testing
 Import `backend/postman_collection.json` into Postman. Select a local environment, set `adminEmail` and `adminPassword` as local values, then run **Admin Login**. The other requests inherit the returned `adminToken`. Do not share or export these values.
 
 ## 🛡️ Architecture & Safeguards
-* **Strict Input Validation:** All inbound API payloads pass through declarative `Zod` schemas (Fail-Fast Pipeline).
+* **Input Validation:** Zod validates customer, address, menu and order requests, including basket quantities and order filters.
 * **Centralized Error Handling:** Uncaught exceptions and ORM constraint violations are intercepted globally. Stack traces are strictly stripped in production.
 * **Financial Integrity:** Order line items persist immutable checkout price snapshots (`unit_price`) server-side, ignoring client-computed totals.
 * **State Machine:** Order lifecycle progression is strictly unidirectional.

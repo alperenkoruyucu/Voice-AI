@@ -1,12 +1,10 @@
 const { z } = require('zod');
 const iyzico = require('../services/iyzico');
 const payments = require('../services/paymentService');
-
-const orderId = z.union([z.number(), z.string().regex(/^\d+$/)])
-  .pipe(z.coerce.number().int().positive().max(2147483647));
+const { positiveInt } = require('../validators/common');
 
 async function createPaymentLink(req, res) {
-  const id = orderId.safeParse(req.body?.orderId);
+  const id = positiveInt.safeParse(req.body?.orderId);
   if (!id.success) return res.status(400).json({ error: 'Geçersiz sipariş numarası.' });
   const link = await payments.createPaymentLink({
     orderId: id.data, ip: req.ip, identityNumber: req.body.identityNumber
@@ -31,7 +29,7 @@ async function paymentResult(req, res) {
 }
 
 async function checkPayment(req, res) {
-  const id = orderId.safeParse(req.body?.orderId);
+  const id = positiveInt.safeParse(req.body?.orderId);
   if (!id.success) return res.sendStatus(400);
   await payments.checkPayment(id.data);
   return res.sendStatus(204);

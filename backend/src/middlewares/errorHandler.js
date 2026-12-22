@@ -12,6 +12,12 @@ const serviceStatus = {
 
 function errorHandler(err, req, res, next) {
     if (res.headersSent) return next(err);
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({ error: 'Malformed request body.' });
+    }
+    if (err.type === 'entity.too.large' || err.type === 'parameters.too.many') {
+        return res.status(413).json({ error: 'Request body too large.' });
+    }
     if (err instanceof ServiceError && serviceStatus[err.code]) {
         return res.status(serviceStatus[err.code]).json({ error: err.message, ...err.details });
     }
@@ -29,6 +35,10 @@ function errorHandler(err, req, res, next) {
 
     if (err.code === 'P2002') {
         return res.status(400).json({ error: 'A record with this unique attribute already exists'})
+    }
+
+    if (err.code === 'P2003') {
+        return res.status(409).json({ error: 'Operation conflicts with a related record.' });
     }
 
     if (err.code === 'P2025') {
