@@ -1,4 +1,5 @@
 import { Link, Outlet, useLocation } from 'react-router-dom';
+import { logout } from '../utils/axios';
 
 export default function AppLayout() {
     const location = useLocation();
@@ -38,6 +39,10 @@ export default function AppLayout() {
                 );
               })}
             </nav>
+            <button type="button" onClick={logout}
+              className="mx-4 mb-4 rounded-lg px-4 py-2 text-left text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white">
+              Çıkış yap
+            </button>
           </aside>
     
           <main className="flex-1 overflow-y-auto">

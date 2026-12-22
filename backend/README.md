@@ -28,6 +28,7 @@ Ensure your `.env` contains the required flags:
 DATABASE_URL="postgresql://user:password@localhost:5432/voice_ai_dev?schema=public"
 NODE_ENV="development"
 ```
+Set `ADMIN_EMAIL`, `ADMIN_PASSWORD` and a strong random `JWT_SECRET` in `.env`. The server will not start if any of them are empty. Keep the iyzico settings from `.env.example` and configure the sandbox keys as described in the [project README](../README.md).
 
 ### 3. Run Database Migrations & Generate ORM Engine
 ```bash
@@ -47,8 +48,7 @@ npm run dev   # Development mode with nodemon
 ```
 
 ## 🧪 Instant API Testing
-A pre-configured Postman suite is included in this directory.
-Simply import **`postman_collection.json`** into your Postman application to instantly verify all core lifecycles, transactional edge cases, and Zod trigger validations.
+Import **`postman_collection.json`**, select a local environment containing `adminEmail` and `adminPassword`, and run **Admin Login**. The collection uses `adminToken` for subsequent requests. See [Admin API access](../README.md#admin-api-access) for the protected routes and token lifetime.
 
 ## 🛡️ Architecture & Safeguards
 * **Strict Input Validation:** All inbound payloads pass through declarative `Zod` schemas prior to reaching controller logic.
