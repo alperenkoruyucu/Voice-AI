@@ -71,6 +71,14 @@ npm run dev
 ```
 *The Admin Panel will run on `http://localhost:5173`*
 
+## Admin API access
+
+Sign in with `POST /api/auth/login` and a JSON body containing `email` and `password`. Send the returned `token` as `Authorization: Bearer <token>` on every request to `/api/customers` (including addresses), `/api/menu`, `/api/orders` (including stats), `/api/payments/create-link` and `/api/payments/check`.
+
+The token lasts 24 hours. A missing, invalid or expired token returns `401`; a valid identity without the configured admin role and email returns `403`. The panel returns to login on `401`. **Çıkış yap** removes the local token; it does not revoke other sessions.
+
+`GET /api/health`, login, the checkout callback and receipt-based payment results remain public. Never send an admin token to iyzico or include it in a customer payment link.
+
 ## 💳 Payment Integration (İyzico)
 
 The system uses **İyzico Checkout Form** to generate hosted payment pages for orders.
@@ -108,12 +116,12 @@ Localhost is for same-machine development only. Use publicly reachable HTTPS URL
 Production checkout requires the buyer's real full name, email, city and 11-digit `identityNumber` in the create-link request. The panel prompts for it when required; the application does not store it in PostgreSQL. Never put credentials or real buyer identifiers in frontend environment variables.
 
 ### Automated checks
-From `admin-panel`, run `npm test` to check payment refresh timing, visibility, cancellation and retries.
+From `admin-panel`, run `npm test` to check session handling and payment refresh behavior.
 
-From `backend`, run `npm test` for validation tests and `npm run test:payments` for HTTP and PostgreSQL tests. The latter requires a local `DATABASE_URL` with schema creation privileges, runs all migrations in an isolated temporary schema, and mocks the iyzipay SDK. Neither suite charges a card.
+From `backend`, run `npm test` for authentication, authorization and payment validation tests and `npm run test:payments` for HTTP and PostgreSQL tests. The latter requires a local `DATABASE_URL` with schema creation privileges, runs all migrations in an isolated temporary schema, and mocks the iyzipay SDK. Neither suite charges a card.
 
 ## 🧪 Instant API Testing
-A pre-configured Postman suite (`postman_collection.json`) is included in the `backend` directory. Import it into Postman to instantly verify all core lifecycles, transactional edge cases, and Zod trigger validations.
+Import `backend/postman_collection.json` into Postman. Select a local environment, set `adminEmail` and `adminPassword` as local values, then run **Admin Login**. The other requests inherit the returned `adminToken`. Do not share or export these values.
 
 ## 🛡️ Architecture & Safeguards
 * **Strict Input Validation:** All inbound API payloads pass through declarative `Zod` schemas (Fail-Fast Pipeline).

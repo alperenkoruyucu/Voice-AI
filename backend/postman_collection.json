@@ -5,7 +5,41 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "22078188"
   },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{adminToken}}", "type": "string" }
+    ]
+  },
   "item": [
+    {
+      "name": "Admin Login",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "url": "http://localhost:3000/api/auth/login",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "email", "value": "{{adminEmail}}", "type": "text" },
+            { "key": "password", "value": "{{adminPassword}}", "type": "text" }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.environment.unset('adminToken');",
+              "if (pm.response.code === 200) pm.environment.set('adminToken', pm.response.json().token);",
+              "pm.test('Admin login successful', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
     {
       "name": "Create Customer",
       "request": {

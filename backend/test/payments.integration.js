@@ -3,8 +3,6 @@ const assert = require('node:assert/strict');
 const { readdir, readFile } = require('node:fs/promises');
 const { once } = require('node:events');
 const { randomUUID } = require('node:crypto');
-const express = require('express');
-const jwt = require('jsonwebtoken');
 const { Client } = require('pg');
 const { PrismaClient } = require('@prisma/client');
 const { PrismaPg } = require('@prisma/adapter-pg');
@@ -33,12 +31,11 @@ test('Checkout Form HTTP and PostgreSQL integration', async t => {
   assert.equal((await prisma.$queryRaw`SELECT current_schema() AS name`)[0].name, schema);
   require.cache[require.resolve('../src/config/prisma')] = { exports: prisma };
   Object.assign(process.env, {
-    ADMIN_EMAIL: 'admin@example.org', JWT_SECRET: randomUUID(),
+    ADMIN_EMAIL: 'admin@example.org', ADMIN_PASSWORD: randomUUID(), JWT_SECRET: randomUUID(),
     IYZICO_URI: 'https://sandbox-api.iyzipay.com', IYZICO_API_KEY: 'test', IYZICO_SECRET_KEY: 'test',
     IYZICO_CALLBACK_URL: 'https://example.org/webhook', PAYMENT_RESULT_URL: 'https://example.org/result',
     IYZICO_SANDBOX_IDENTITY_NUMBER: '11111111111', IYZICO_SANDBOX_EMAIL: 'test@example.org'
   });
-  const authorization = `Bearer ${jwt.sign({ role: 'admin', email: process.env.ADMIN_EMAIL }, process.env.JWT_SECRET)}`;
   const outcomes = new Map();
   t.mock.method(Resource.prototype, 'create', (payload, cb) => {
     const token = randomUUID();
@@ -53,12 +50,18 @@ test('Checkout Form HTTP and PostgreSQL integration', async t => {
     setImmediate(() => result ? cb(null, result) : cb(new Error('timeout')));
   });
 
-  const app = express();
-  app.use(express.json(), express.urlencoded({ extended: true }), require('../src/routes/paymentRoutes'));
+  const app = require('../src/app');
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const api = `http://127.0.0.1:${server.address().port}/api`;
+  const login = await fetch(`${api}/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD })
+  });
+  assert.equal(login.status, 200);
+  const authorization = `Bearer ${(await login.json()).token}`;
+  const base = `${api}/payments`;
   const create = orderId => fetch(`${base}/create-link`, {
     method: 'POST', headers: { authorization, 'Content-Type': 'application/json' },
     body: JSON.stringify({ orderId })
