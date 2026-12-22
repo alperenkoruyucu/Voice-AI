@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import api from '../utils/axios';
+import { hasPendingCheckout, watchPayments } from '../utils/paymentRefresh';
 
 const labels = { PENDING: 'Bekliyor', PAID: 'Ödendi', FAILED: 'Başarısız', REFUNDED: 'İade edildi' };
 
-export default function OrderPayment({ order, onChange }) {
+export default function OrderPayment({ order, updatingStatus, onChange }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [needsIdentity, setNeedsIdentity] = useState(false);
@@ -11,6 +12,25 @@ export default function OrderPayment({ order, onChange }) {
   const [copied, setCopied] = useState(false);
   const payable = order.status === 'RECEIVED' && ['PENDING', 'FAILED'].includes(order.paymentStatus);
   const active = new Date(order.paymentExpiresAt) > new Date();
+  const pending = hasPendingCheckout(order);
+
+  const applyRefresh = useEffectEvent(data => {
+    if (data.id !== order.id || busy || updatingStatus || !pending) return;
+    if (data.paymentStatus === order.paymentStatus && data.status === order.status &&
+        data.paymentExpiresAt === order.paymentExpiresAt) return;
+    setError('');
+    setLink('');
+    setCopied(false);
+    onChange(data);
+  });
+
+  useEffect(() => {
+    if (!pending || busy || updatingStatus) return;
+    return watchPayments(async signal => {
+      const { data } = await api.get(`/orders/${order.id}`, { signal, timeout: 10000 });
+      if (!signal.aborted) applyRefresh(data);
+    });
+  }, [pending, busy, updatingStatus, order.id]);
 
   async function createLink(event) {
     event.preventDefault();
@@ -59,13 +79,14 @@ export default function OrderPayment({ order, onChange }) {
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p>Ödeme durumu: <strong>{labels[order.paymentStatus] || 'Bilinmiyor'}</strong></p>
-        {order.paymentExpiresAt && order.paymentStatus === 'PENDING' && (
-          <button disabled={busy} onClick={checkPayment} className="font-semibold text-blue-700 disabled:opacity-50">
+        <p aria-live="polite">Ödeme durumu: <strong>{labels[order.paymentStatus] || 'Bilinmiyor'}</strong></p>
+        {pending && (
+          <button disabled={busy || updatingStatus} onClick={checkPayment} className="font-semibold text-blue-700 disabled:opacity-50">
             Ödemeyi kontrol et
           </button>
         )}
       </div>
+      {pending && <p className="text-xs text-gray-600">Ödeme durumu otomatik güncellenir.</p>}
       {order.status === 'CANCELLED' && order.paymentStatus === 'PAID' && (
         <p className="text-amber-800">Ödeme alınmış. İade durumunu iyzico panelinden kontrol edin.</p>
       )}

@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import api from '../utils/axios';
+import { hasPendingCheckout, watchPayments } from '../utils/paymentRefresh';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
@@ -35,14 +36,13 @@ export default function Orders() {
   // Read: Fetch Paginated & Filtered Orders
   const [revision, setRevision] = useState(0);
   const fetchOrders = () => setRevision(n => n + 1);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
+  const loadPage = useCallback((signal) => {
     const params = new URLSearchParams({ page, limit });
     if (statusFilter) params.append('status', statusFilter);
     if (dateFilter) params.append('date', dateFilter);
 
-    api.get(`/orders?${params.toString()}`, { signal }).then(res => {
+    return api.get(`/orders?${params.toString()}`, { signal, timeout: 10000 }).then(res => {
+      if (signal.aborted) return;
       if (res.data && Array.isArray(res.data.data)) {
         setOrders(res.data.data);
         setMeta(res.data.meta || { totalItems: 0, currentPage: 1, totalPages: 1 });
@@ -52,7 +52,13 @@ export default function Orders() {
         setOrders([]);
       }
       setError(null);
-    }).catch(err => {
+    });
+  }, [page, limit, statusFilter, dateFilter]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    loadPage(signal).catch(err => {
       if (signal.aborted) return;
       console.error("Siparişler çekilemedi:", err);
       setError("Sipariş listesi yüklenirken bir hata oluştu. Bağlantınızı kontrol edin.");
@@ -60,23 +66,36 @@ export default function Orders() {
       if (!signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [page, limit, statusFilter, dateFilter, revision]);
+  }, [loadPage, revision]);
+
+  const watchList = !selectedOrderId && orders.some(hasPendingCheckout);
+  useEffect(() => {
+    if (watchList) return watchPayments(loadPage);
+  }, [watchList, loadPage, revision]);
 
   // Read: Fetch Single Order Detail
-  const handleOpenDetail = async (id) => {
+  const handleOpenDetail = (id) => {
     setSelectedOrderId(id);
+    setOrderDetail(null);
     setDetailLoading(true);
     setDetailError(null);
-    try {
-      const res = await api.get(`/orders/${id}`);
-      setOrderDetail(res.data);
-    } catch (err) {
+  };
+
+  useEffect(() => {
+    if (!selectedOrderId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get(`/orders/${selectedOrderId}`, { signal }).then(res => {
+      if (!signal.aborted) setOrderDetail(res.data);
+    }).catch(err => {
+      if (signal.aborted) return;
       console.error("Detay çekilemedi:", err);
       setDetailError("Sipariş detayı yüklenirken bir hata oluştu.");
-    } finally {
-      setDetailLoading(false);
-    }
-  };
+    }).finally(() => {
+      if (!signal.aborted) setDetailLoading(false);
+    });
+    return () => controller.abort();
+  }, [selectedOrderId]);
 
   const handleCloseDetail = () => {
     setSelectedOrderId(null);
@@ -90,7 +109,7 @@ export default function Orders() {
     setUpdatingStatus(true);
     try {
       const res = await api.patch(`/orders/${orderDetail.id}/status`, { status: targetStatus });
-      setOrderDetail((prev) => ({ ...prev, status: res.data.status || targetStatus }));
+      setOrderDetail(prev => prev?.id === orderDetail.id ? { ...prev, ...res.data } : prev);
       fetchOrders();
     } catch (err) {
       alert("Durum güncellenemedi: " + (err.response?.data?.error || err.message));
@@ -284,7 +303,7 @@ export default function Orders() {
                   </div>
 
                   <div className="space-y-3 bg-blue-50/50 p-4 rounded-xl border border-blue-100">
-                    <OrderPayment key={orderDetail.id} order={orderDetail} onChange={payment => {
+                    <OrderPayment key={orderDetail.id} order={orderDetail} updatingStatus={updatingStatus} onChange={payment => {
                       setOrderDetail(prev => prev?.id === payment.id ? { ...prev, ...payment } : prev);
                       fetchOrders();
                     }} />

@@ -80,7 +80,8 @@ The system uses **İyzico Checkout Form** to generate hosted payment pages for o
 2. Open the link in a browser and use an [iyzico sandbox card](https://docs.iyzico.com/ek-bilgiler/test-kartlari). Never use a real card for testing.
 3. The [Checkout Form](https://docs.iyzico.com/odeme-metotlari/odeme-formu/cf-entegrasyonu/cf-baslatma) posts a token to the callback. Despite its route name, this is the browser return, not a separate merchant notification webhook. The server [retrieves the result](https://docs.iyzico.com/odeme-metotlari/odeme-formu/cf-entegrasyonu/cf-sorgulama) and redirects to the public `/payment/result?receipt=...` page. The page reads only the stored outcome, never a client-provided success flag.
 4. On approval (`SUCCESS`, `fraudStatus=1`, matching basket and TRY amount), payment and order are updated atomically. Only `RECEIVED` advances to `PREPARING`. Late charges on cancelled orders require manual refund review; cancellation does **not** issue a refund.
-5. If the browser closes before returning, use **Ödemeyi kontrol et** in the order detail. Lookup errors, mismatches and fraud review stay pending. Retry verification before taking another payment. Explicit [bank declines](https://docs.iyzico.com/ek-bilgiler/hata-kodlari) allow a fresh attempt.
+5. The admin panel reads the open order (or the current list page) every five seconds while a checkout is pending. It pauses in hidden tabs and refreshes when the tab becomes visible. These reads do not contact iyzico.
+6. If the browser closes before returning, use **Ödemeyi kontrol et** in the order detail to query iyzico directly. Lookup errors, mismatches and fraud review stay pending. Retry verification before taking another payment. Explicit [bank declines](https://docs.iyzico.com/ek-bilgiler/hata-kodlari) allow a fresh attempt.
 
 ### API
 | Method | Endpoint | Body | Description |
@@ -107,6 +108,8 @@ Localhost is for same-machine development only. Use publicly reachable HTTPS URL
 Production checkout requires the buyer's real full name, email, city and 11-digit `identityNumber` in the create-link request. The panel prompts for it when required; the application does not store it in PostgreSQL. Never put credentials or real buyer identifiers in frontend environment variables.
 
 ### Automated checks
+From `admin-panel`, run `npm test` to check payment refresh timing, visibility, cancellation and retries.
+
 From `backend`, run `npm test` for validation tests and `npm run test:payments` for HTTP and PostgreSQL tests. The latter requires a local `DATABASE_URL` with schema creation privileges, runs all migrations in an isolated temporary schema, and mocks the iyzipay SDK. Neither suite charges a card.
 
 ## 🧪 Instant API Testing
